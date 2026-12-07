@@ -1,0 +1,59 @@
+openapi: 3.0.3
+info: {title: SMS Parser, version: 1.0.0}
+paths:
+  /parse:
+    post:
+      summary: Извлечь сущности из SMS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: {type: string, minLength: 1, maxLength: 2048, pattern: '\S'}
+            example: {text: "Заблокируйте карту 1234"}
+      responses:
+        '200':
+          description: Результат разбора
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [card, phone, type]
+                properties:
+                  card: {type: string}
+                  phone: {type: string}
+                  type: {type: string, enum: [block, unblock, unknown]}
+              example: {card: '', phone: '', type: block}
+        '400':
+          description: Ошибка ввода
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: invalid request}
+        '500':
+          description: Ошибка аудита
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example: {error: audit unavailable}
+  /metrics:
+    get:
+      summary: Число успешно обработанных SMS с запуска
+      responses:
+        '200':
+          description: Счётчик
+          content:
+            text/plain:
+              schema: {type: string}
+              example: sms_processed_total 1
+components:
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}

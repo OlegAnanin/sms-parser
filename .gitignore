@@ -1,0 +1,4 @@
+*.log
+server
+server.exe
+!/cmd/server/

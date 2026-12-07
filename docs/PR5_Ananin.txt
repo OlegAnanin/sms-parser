@@ -1,0 +1,51 @@
+Задание 5. Юнит- и интеграционные тесты сервиса разбора банковских SMS
+Ананин Олег Иванович, MFAI-05, вариант 3
+
+Юнит-тест TestParser проверяет извлечение реквизитов и определение операции на пяти примерах. Интеграционный тест TestHTTP отправляет запросы тестовому HTTP-серверу и проверяет JSON, журнал, счётчик и обработку ошибок 400 и 500.
+
+Запуск из папки с go.mod: go test -v ./...
+Результат запуска на Windows: TestParser — PASS, TestHTTP — PASS.
+
+domain/parser_test.go
+
+package domain
+import "testing"
+func TestParser(t *testing.T){
+    cases:=[]struct{text string; want Result}{
+        {"ЗАБЛОКИРУЙТЕ 1234567890123456",Result{"1234567890123456","","block"}},
+        {"Разблокируйте +79990000000",Result{"","+79990000000","unblock"}},
+        {"карта 1234",Result{"","","unknown"}},
+        {"12345678901234567",Result{"","","unknown"}},
+        {"заблокировать или разблокировать?",Result{"","","unknown"}},
+    }
+    for _,c:=range cases{if got:=(Parser{}).Parse(c.text);got!=c.want{t.Errorf("%q: got %+v want %+v",c.text,got,c.want)}}
+}
+
+
+adapters/http_test.go
+
+package adapters
+import ("testing";"net/http/httptest";"net/http";"os";"log";"strings";"io";"fmt";"encoding/json";"sms/application";"sms/domain")
+func TestHTTP(t *testing.T){
+    path:=t.TempDir()+"/audit"
+    f,err:=os.Create(path);if err!=nil{t.Fatal(err)}
+    defer f.Close()
+    m:=new(Metrics)
+    h:=httptest.NewServer(Handler(application.Service{Parser:domain.Parser{},Audit:Audit{log.New(f,"",0)},Metrics:m}))
+    defer h.Close()
+    post:=func(body string,status int) string {
+        resp,err:=http.Post(h.URL,"application/json",strings.NewReader(body));if err!=nil{t.Fatal(err)}
+        defer resp.Body.Close()
+        b,err:=io.ReadAll(resp.Body);if err!=nil || resp.StatusCode!=status || !json.Valid(b){t.Fatalf("%d %s %v",resp.StatusCode,b,err)}
+        return string(b)
+    }
+    for _,bad:=range []string{`{}`,`{"text":" "}`,`{"text":"a"}{}`,`{"text":1}`,fmt.Sprintf(`{"text":"%s"}`,strings.Repeat("я",2049))}{post(bad,400)}
+    for i:=0;i<2;i++{var got domain.Result
+        err:=json.Unmarshal([]byte(post(`{"text":"Заблокировать 1234567890123456"}`,200)),&got)
+        if err!=nil || got!=(domain.Result{Card:"1234567890123456",Type:"block"}){t.Fatal(got,err)}
+    }
+    b,err:=os.ReadFile(path);if err!=nil || string(b)!="operation=block\noperation=block\n"{t.Fatal(string(b),err)}
+    f.Close();post(`{"text":"проверка"}`,500)
+    if m.Total.Load()!=2{t.Fatal(m.Total.Load())}
+}
+

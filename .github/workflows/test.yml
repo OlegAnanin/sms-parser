@@ -1,0 +1,22 @@
+name: Go checks
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22.x'
+          cache: false
+      - run: go build ./cmd/server
+      - run: go vet ./...
+      - run: go test -race -cover ./...
+      - name: Verify running service
+        run: |
+          SMS_AUDIT=audit.log SMS_ADDR=127.0.0.1:8080 ./server &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:8080/metrics
+          curl -fsS -H 'Content-Type: application/json' -d '{"text":"test"}' http://127.0.0.1:8080/parse
+          python3 checks/load.py
