@@ -1,0 +1,175 @@
+=== RUN   TestContract
+=== RUN   TestContract/missing
+=== RUN   TestContract/empty
+=== RUN   TestContract/spaces
+=== RUN   TestContract/no_closing_brace
+=== RUN   TestContract/broken
+=== RUN   TestContract/null
+=== RUN   TestContract/numeric
+=== RUN   TestContract/array
+=== RUN   TestContract/wrong_case
+=== RUN   TestContract/duplicate
+=== RUN   TestContract/extra
+=== RUN   TestContract/two_objects
+=== RUN   TestContract/invalid_utf8
+=== RUN   TestContract/too_many_chars
+=== RUN   TestContract/exact_bytes
+=== RUN   TestContract/above_bytes
+=== RUN   TestContract/single_char
+=== RUN   TestContract/trailing_space
+--- PASS: TestContract (0.01s)
+    --- PASS: TestContract/missing (0.00s)
+    --- PASS: TestContract/empty (0.00s)
+    --- PASS: TestContract/spaces (0.00s)
+    --- PASS: TestContract/no_closing_brace (0.00s)
+    --- PASS: TestContract/broken (0.00s)
+    --- PASS: TestContract/null (0.00s)
+    --- PASS: TestContract/numeric (0.00s)
+    --- PASS: TestContract/array (0.00s)
+    --- PASS: TestContract/wrong_case (0.00s)
+    --- PASS: TestContract/duplicate (0.00s)
+    --- PASS: TestContract/extra (0.00s)
+    --- PASS: TestContract/two_objects (0.00s)
+    --- PASS: TestContract/invalid_utf8 (0.00s)
+    --- PASS: TestContract/too_many_chars (0.00s)
+    --- PASS: TestContract/exact_bytes (0.00s)
+    --- PASS: TestContract/above_bytes (0.00s)
+    --- PASS: TestContract/single_char (0.00s)
+    --- PASS: TestContract/trailing_space (0.00s)
+=== RUN   TestRoutes
+=== RUN   TestRoutes/GET/parse-
+=== RUN   TestRoutes/POST/metrics-application/json
+=== RUN   TestRoutes/POST/missing-application/json
+=== RUN   TestRoutes/POST/parse-text/plain
+=== RUN   TestRoutes/POST/parse-
+--- PASS: TestRoutes (0.00s)
+    --- PASS: TestRoutes/GET/parse- (0.00s)
+    --- PASS: TestRoutes/POST/metrics-application/json (0.00s)
+    --- PASS: TestRoutes/POST/missing-application/json (0.00s)
+    --- PASS: TestRoutes/POST/parse-text/plain (0.00s)
+    --- PASS: TestRoutes/POST/parse- (0.00s)
+=== RUN   TestRecovery
+    contract_test.go:120: chars=0 http=400
+    contract_test.go:120: chars=2049 http=400
+    contract_test.go:120: chars=2048 http=200
+--- PASS: TestRecovery (0.00s)
+=== RUN   TestHistory
+    contract_test.go:184: before="sms_processed_total 0\n" after="sms_processed_total 2\n" audit="prior\n2026/12/15 00:44:20 operation=block\n2026/12/15 00:44:20 operation=unblock\n" failure=500
+--- PASS: TestHistory (0.05s)
+=== RUN   TestPrivacy
+    contract_test.go:226: console checked
+    contract_test.go:226: audit checked
+    contract_test.go:226: logger checked
+    contract_test.go:226: metrics checked
+    contract_test.go:226: error400 checked
+    contract_test.go:226: error500 checked
+--- PASS: TestPrivacy (0.01s)
+=== RUN   TestConcurrentHTTP
+    contract_test.go:288: http=map[200:100 400:10] delta=100 records=100
+--- PASS: TestConcurrentHTTP (0.09s)
+=== RUN   TestWriteFailure
+--- PASS: TestWriteFailure (0.25s)
+=== RUN   TestHTTP
+--- PASS: TestHTTP (0.01s)
+PASS
+coverage: 97.7% of statements
+ok  	sms/adapters	4.621s	coverage: 97.7% of statements
+=== RUN   TestService
+=== RUN   TestService/empty
+=== RUN   TestService/spaces
+=== RUN   TestService/unicode_space
+=== RUN   TestService/above_limit
+=== RUN   TestService/at_limit
+=== RUN   TestService/single
+=== RUN   TestService/audit_error
+--- PASS: TestService (0.00s)
+    --- PASS: TestService/empty (0.00s)
+    --- PASS: TestService/spaces (0.00s)
+    --- PASS: TestService/unicode_space (0.00s)
+    --- PASS: TestService/above_limit (0.00s)
+    --- PASS: TestService/at_limit (0.00s)
+    --- PASS: TestService/single (0.00s)
+    --- PASS: TestService/audit_error (0.00s)
+PASS
+coverage: 100.0% of statements
+ok  	sms/application	0.925s	coverage: 100.0% of statements
+=== RUN   TestConfig
+=== RUN   TestConfig/valid_override
+=== RUN   TestConfig/invalid_json
+=== RUN   TestConfig/extra_object
+=== RUN   TestConfig/unknown_setting
+=== RUN   TestConfig/invalid_size
+=== RUN   TestConfig/zero_timeout
+--- PASS: TestConfig (0.06s)
+    --- PASS: TestConfig/valid_override (0.02s)
+    --- PASS: TestConfig/invalid_json (0.01s)
+    --- PASS: TestConfig/extra_object (0.01s)
+    --- PASS: TestConfig/unknown_setting (0.01s)
+    --- PASS: TestConfig/invalid_size (0.01s)
+    --- PASS: TestConfig/zero_timeout (0.01s)
+=== RUN   TestStartupFailure
+--- PASS: TestStartupFailure (0.04s)
+PASS
+coverage: 78.8% of statements
+ok  	sms/cmd/server	1.422s	coverage: 78.8% of statements
+=== RUN   TestParser
+=== RUN   TestParser/phone_plain
+=== RUN   TestParser/phone_short
+=== RUN   TestParser/phone_long
+=== RUN   TestParser/card_short
+=== RUN   TestParser/card_long
+=== RUN   TestParser/card_plus
+=== RUN   TestParser/first_of_each
+=== RUN   TestParser/negated_block
+=== RUN   TestParser/negated_unblock
+=== RUN   TestParser/uppercase
+=== RUN   TestParser/mixed_case
+=== RUN   TestParser/balance
+=== RUN   TestParser/both
+=== RUN   TestParser/punctuation
+=== RUN   TestParser/legacy_block
+=== RUN   TestParser/legacy_phone
+=== RUN   TestParser/legacy_conflict
+=== RUN   TestParser/block
+=== RUN   TestParser/unblock
+=== RUN   TestParser/conflict
+=== RUN   TestParser/no_command
+=== RUN   TestParser/no_details
+--- PASS: TestParser (0.00s)
+    --- PASS: TestParser/phone_plain (0.00s)
+    --- PASS: TestParser/phone_short (0.00s)
+    --- PASS: TestParser/phone_long (0.00s)
+    --- PASS: TestParser/card_short (0.00s)
+    --- PASS: TestParser/card_long (0.00s)
+    --- PASS: TestParser/card_plus (0.00s)
+    --- PASS: TestParser/first_of_each (0.00s)
+    --- PASS: TestParser/negated_block (0.00s)
+    --- PASS: TestParser/negated_unblock (0.00s)
+    --- PASS: TestParser/uppercase (0.00s)
+    --- PASS: TestParser/mixed_case (0.00s)
+    --- PASS: TestParser/balance (0.00s)
+    --- PASS: TestParser/both (0.00s)
+    --- PASS: TestParser/punctuation (0.00s)
+    --- PASS: TestParser/legacy_block (0.00s)
+    --- PASS: TestParser/legacy_phone (0.00s)
+    --- PASS: TestParser/legacy_conflict (0.00s)
+    --- PASS: TestParser/block (0.00s)
+    --- PASS: TestParser/unblock (0.00s)
+    --- PASS: TestParser/conflict (0.00s)
+    --- PASS: TestParser/no_command (0.00s)
+    --- PASS: TestParser/no_details (0.00s)
+=== RUN   TestRepeatability
+    parser_test.go:60: pass=1 case=block fields_match=true
+    parser_test.go:60: pass=1 case=unblock fields_match=true
+    parser_test.go:60: pass=1 case=conflict fields_match=true
+    parser_test.go:60: pass=1 case=no_command fields_match=true
+    parser_test.go:60: pass=1 case=no_details fields_match=true
+    parser_test.go:60: pass=2 case=block fields_match=true
+    parser_test.go:60: pass=2 case=unblock fields_match=true
+    parser_test.go:60: pass=2 case=conflict fields_match=true
+    parser_test.go:60: pass=2 case=no_command fields_match=true
+    parser_test.go:60: pass=2 case=no_details fields_match=true
+--- PASS: TestRepeatability (0.00s)
+PASS
+coverage: 100.0% of statements
+ok  	sms/domain	0.928s	coverage: 100.0% of statements

@@ -2,3 +2,7 @@
 server
 server.exe
 !/cmd/server/
+
+coverage.out
+__pycache__/
+.vscode/

@@ -1,51 +1,812 @@
-Задание 5. Юнит- и интеграционные тесты сервиса разбора банковских SMS
-Ананин Олег Иванович, MFAI-05, вариант 3
+﻿ПР-5. Тестирование SMS Parser
 
-Юнит-тест TestParser проверяет извлечение реквизитов и определение операции на пяти примерах. Интеграционный тест TestHTTP отправляет запросы тестовому HTTP-серверу и проверяет JSON, журнал, счётчик и обработку ошибок 400 и 500.
+Ананин Олег Иванович · MFAI-05 · Вариант 3
 
-Запуск из папки с go.mod: go test -v ./...
-Результат запуска на Windows: TestParser — PASS, TestHTTP — PASS.
+Стратегия
 
-domain/parser_test.go
+Испытания проведены на синтетических данных с кодом сервиса из ПР-4. В первую очередь проверяются ошибки распознавания, утечки реквизитов и ложные подтверждения при сбое аудита. Они напрямую влияют на содержание обращения и возможность расследовать сбой. Затем проверяются границы HTTP, восстановление, параллельная работа и устойчивый поток.
 
-package domain
-import "testing"
-func TestParser(t *testing.T){
-    cases:=[]struct{text string; want Result}{
-        {"ЗАБЛОКИРУЙТЕ 1234567890123456",Result{"1234567890123456","","block"}},
-        {"Разблокируйте +79990000000",Result{"","+79990000000","unblock"}},
-        {"карта 1234",Result{"","","unknown"}},
-        {"12345678901234567",Result{"","","unknown"}},
-        {"заблокировать или разблокировать?",Result{"","","unknown"}},
-    }
-    for _,c:=range cases{if got:=(Parser{}).Parse(c.text);got!=c.want{t.Errorf("%q: got %+v want %+v",c.text,got,c.want)}}
-}
+Уровень | Граница и данные | Критерий
+Модульный | domain.Parser на известных строках. Service с имитацией трёх портов | Полное совпадение полей, правильный порядок вызовов и отсутствие лишних действий
+Конфигурация | Чтение тестовых JSON, подстановка переменных и отказ запуска | Валидные настройки применяются, ошибочные отвергаются
+Контрактный | Реальные маршруты через httptest.ResponseRecorder, заголовки, JSON и ошибки | Ожидаемые поля, коды и отсутствие побочных эффектов при отказе
+Интеграционный | httptest.NewServer, HTTP-клиент, парсер, журнал, счётчик. Отдельная проверка с временным файлом | Коды и данные соответствуют результатам аудита, прежние записи сохраняются
+Нагрузочный | Отдельный исполняемый сервер на локальном порту, 5 типов SMS, интервал 120 мс, до 16 потоков | 500 запросов за каждую из 5 минут, 2 500 верных ответов, каждый за ≤ 60 с, 2 500 новых записей и такой же прирост метрики
 
+Воспроизведение
 
-adapters/http_test.go
+Из каталога с go.mod, Go 1.22+ и Python 3.9+ для нагрузки. Команды для Windows PowerShell:
+
+go vet ./...
+go test -count=1 -v '-coverprofile=coverage.out' ./...
+go tool cover '-func=coverage.out'
+go test -race -count=1 ./...
+go build -o server.exe ./cmd/server
+python checks/load.py .\server.exe
+
+Для -race нужен совместимый C-компилятор. На стенде Windows использованы Go 1.27.4 amd64 и GCC 15.2.0 из MSYS2 UCRT64. Каталог UCRT64 поставлен первым в PATH процесса проверки. Рабочие каталоги кэша и временных файлов изолированы. Скрипт нагрузки запускает собственный процесс, создаёт временный журнал, завершает процесс и обновляет results/load.json и results/requests.csv. Остальные файлы results — сохранённые протоколы прогона Go.
+
+Матрица «требование → тест»
+
+Связи дополняют матрицу ПР-2. Для строк Go подробный протокол находится в results/tests.txt. Идентификаторы проверок соответствуют AC из реестра. Успех относится только к указанным примерам.
+
+Критерий | Задача | Проверка | Итог
+AC-F1 | T05 | TestHistory, TestHTTP — текст с пробелами, JSON и три поля | PASS
+AC-F2 | T03 | TestParser — ведущий ноль, 15, 16 и 17 цифр, несколько номеров | PASS
+AC-F3 | T03 | TestParser — телефон с плюсом и без, карта отдельно и вместе с телефоном | PASS
+AC-F4 | T04 | TestParser — регистр, конфликт, отсутствие команды, прямое отрицание | PASS
+AC-F5 | T06 | TestContract, TestRoutes — некорректные тела, размер и методы | PASS
+AC-F6 | T07 | TestHistory — время и два типа в порядке вызова | PASS
+AC-F7 | T08 | TestService, TestHistory — отказ записи до подсчёта, ошибка 500 без реквизитов | PASS
+AC-F8 | T09 | TestHistory — два успеха и один отказ ввода дают прирост 2 | PASS
+AC-Q1 | T10 | checks/load.py — поминутные итоги и замеры каждого запроса в results | PASS
+AC-Q2 | T02 | TestPrivacy, TestWriteFailure — маркеры в журнале, диагностике, консоли, метриках и ошибках | PASS
+AC-Q3 | T07, T08 | TestHistory — сохранность истории при отказе записи | PASS
+AC-Q4 | T06 | TestRecovery — длины 0, 2 049, 2 048, коды 400, 400, 200 | PASS
+AC-Q5 | T11 | TestRepeatability — два прогона пяти примеров, все три поля | 10/10
+AC-Q6 | T01, T12 | Ошибки классификации на размеченной выборке | Открыто, U-01 и U-02
+AC-Q7 | T09 | TestConcurrentHTTP — 100 ответов 200, 10 ответов 400, 100 записей и прирост 100 | PASS
+
+Результаты
+
+13 функций Test и 58 именованных подтестов прошли. go vet завершился без замечаний. Проверка -race прошла для четырёх пакетов без обнаруженных гонок. Это относится к выполненным путям и расписаниям потоков. Протоколы — results/tests.txt, results/race.txt и results/coverage.txt.
+
+Пакет | Покрытие операторов
+domain | 100 %
+application | 100 %
+adapters | 97,7 %
+cmd/server | 78,8 %
+Всего | 90,2 %
+
+Профиль собран командой go test. Отдельный нагрузочный процесс в него не входит. Не охвачены точка входа main, часть остановки сервера и один путь чтения JSON. Покрытие операторов не гарантирует полноту ветвлений и корректность всех естественных формулировок.
+
+Нагрузка
+
+Минута | Отправлено | Успешно | p95, мс
+1 | 500 | 500 | 26.629
+2 | 500 | 500 | 26.386
+3 | 500 | 500 | 26.592
+4 | 500 | 500 | 27.1
+5 | 500 | 500 | 26.67
+Всего | 2500 | 2500 | 26.797
+
+Длительность — 300.005 с. Максимум — 75.763 мс. Прирост счётчика — 2500. Записей в журнале — 2500. Найдено тестовых маркеров в журнале — 0.
+
+p95 — время на позиции ⌈0,95 × N⌉ в отсортированных задержках от начала запроса до чтения и разбора ответа. В results/requests.csv столбцы обозначают номер запроса, номер примера, время старта от начала прогона в секундах, задержку в мс, HTTP-код и признак успешной проверки. Замеры относятся к локальному компьютеру.
+
+Ограничения
+
+Точность Q6 равна 100 × M / N, где N — объём выборки, а M — число сообщений, для которых одновременно верны тип операции и карта. Размеченной выборки нет. Порог приёмки и трактовка неполного номера не определены. Заявленные 91 % не подтверждены.
+
+=================================================================
+adapters/contract_test.go
+=================================================================
 
 package adapters
-import ("testing";"net/http/httptest";"net/http";"os";"log";"strings";"io";"fmt";"encoding/json";"sms/application";"sms/domain")
-func TestHTTP(t *testing.T){
-    path:=t.TempDir()+"/audit"
-    f,err:=os.Create(path);if err!=nil{t.Fatal(err)}
-    defer f.Close()
-    m:=new(Metrics)
-    h:=httptest.NewServer(Handler(application.Service{Parser:domain.Parser{},Audit:Audit{log.New(f,"",0)},Metrics:m}))
-    defer h.Close()
-    post:=func(body string,status int) string {
-        resp,err:=http.Post(h.URL,"application/json",strings.NewReader(body));if err!=nil{t.Fatal(err)}
-        defer resp.Body.Close()
-        b,err:=io.ReadAll(resp.Body);if err!=nil || resp.StatusCode!=status || !json.Valid(b){t.Fatalf("%d %s %v",resp.StatusCode,b,err)}
-        return string(b)
-    }
-    for _,bad:=range []string{`{}`,`{"text":" "}`,`{"text":"a"}{}`,`{"text":1}`,fmt.Sprintf(`{"text":"%s"}`,strings.Repeat("я",2049))}{post(bad,400)}
-    for i:=0;i<2;i++{var got domain.Result
-        err:=json.Unmarshal([]byte(post(`{"text":"Заблокировать 1234567890123456"}`,200)),&got)
-        if err!=nil || got!=(domain.Result{Card:"1234567890123456",Type:"block"}){t.Fatal(got,err)}
-    }
-    b,err:=os.ReadFile(path);if err!=nil || string(b)!="operation=block\noperation=block\n"{t.Fatal(string(b),err)}
-    f.Close();post(`{"text":"проверка"}`,500)
-    if m.Total.Load()!=2{t.Fatal(m.Total.Load())}
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"sms/application"
+	"sms/domain"
+)
+
+const marker = "CONTROL-X97"
+const cardNumber = "0123456789012345"
+const phoneNumber = "+70000000000"
+const sample = `{"text":"CONTROL-X97 Разблокируйте карту 0123456789012345, тел. +70000000000"}`
+
+func endpoint(out io.Writer) http.Handler {
+	m := new(Metrics)
+	svc := application.Service{MaxText: 2048, Parser: domain.Parser{}, Audit: Audit{Logger: log.New(out, "", log.LstdFlags|log.LUTC)}, Metrics: m}
+	return Routes(svc, m, 32768)
 }
 
+func exchange(h http.Handler, method, path, body, media string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("Content-Type", media)
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func parse(h http.Handler, body string) *httptest.ResponseRecorder {
+	return exchange(h, "POST", "/parse", body, "application/json; charset=utf-8")
+}
+
+func metric(t *testing.T, h http.Handler, want int) string {
+	t.Helper()
+	w := exchange(h, "GET", "/metrics", "", "")
+	if w.Code != 200 || w.Body.String() != fmt.Sprintf("sms_processed_total %d\n", want) || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+		t.Fatalf("metric %d %q", w.Code, w.Body)
+	}
+	return w.Body.String()
+}
+
+func TestContract(t *testing.T) {
+	const small = `{"text":"x"}`
+	padded := small + strings.Repeat(" ", 32768-len(small))
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"missing", "{}", 400}, {"empty", `{"text":""}`, 400}, {"spaces", `{"text":"   "}`, 400},
+		{"no_closing_brace", `{"text":"a"`, 400}, {"broken", `{"text":`, 400}, {"null", `{"text":null}`, 400}, {"numeric", `{"text":42}`, 400},
+		{"array", `[]`, 400}, {"wrong_case", `{"TEXT":"x"}`, 400},
+		{"duplicate", `{"text":"one","text":"two"}`, 400},
+		{"extra", `{"text":"x","test":0}`, 400}, {"two_objects", small + small, 400},
+		{"invalid_utf8", "{\"text\":\"\xff\"}", 400},
+		{"too_many_chars", `{"text":"` + strings.Repeat("я", 2049) + `"}`, 400},
+		{"exact_bytes", padded, 200}, {"above_bytes", padded + " ", 400},
+		{"single_char", small, 200}, {"trailing_space", small + " ", 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var audit bytes.Buffer
+			h := endpoint(&audit)
+			w := parse(h, tc.body)
+			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("code %d or content type", w.Code)
+			}
+			if tc.status == 400 {
+				if w.Body.String() != "{\"error\":\"invalid request\"}\n" || audit.Len() != 0 {
+					t.Fatal("invalid error contract or audit")
+				}
+				metric(t, h, 0)
+			} else {
+				if w.Body.String() != "{\"card\":\"\",\"phone\":\"\",\"type\":\"unknown\"}\n" {
+					t.Fatal(w.Body)
+				}
+				metric(t, h, 1)
+			}
+		})
+	}
+}
+
+func TestRoutes(t *testing.T) {
+	h := endpoint(io.Discard)
+	for _, tc := range []struct {
+		method, path, media string
+		status              int
+	}{
+		{"GET", "/parse", "", 405}, {"POST", "/metrics", "application/json", 405},
+		{"POST", "/missing", "application/json", 404}, {"POST", "/parse", "text/plain", 400},
+		{"POST", "/parse", "", 400},
+	} {
+		t.Run(tc.method+tc.path+"-"+tc.media, func(t *testing.T) {
+			if w := exchange(h, tc.method, tc.path, sample, tc.media); w.Code != tc.status {
+				t.Fatal(w.Code)
+			}
+		})
+	}
+	metric(t, h, 0)
+}
+
+func TestRecovery(t *testing.T) {
+	var audit bytes.Buffer
+	h := endpoint(&audit)
+	for i, n := range []int{0, 2049, 2048} {
+		w := parse(h, `{"text":"`+strings.Repeat("ю", n)+`"}`)
+		if w.Code != []int{400, 400, 200}[i] {
+			t.Fatal(n, w.Code)
+		}
+		t.Logf("chars=%d http=%d", n, w.Code)
+	}
+	metric(t, h, 1)
+	if strings.Count(audit.String(), "\n") != 1 {
+		t.Fatal("unexpected audit count")
+	}
+}
+
+func TestHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit")
+	if err := os.WriteFile(path, []byte("prior\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := f.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
+			t.Error(err)
+		}
+	})
+	h := endpoint(f)
+	before := metric(t, h, 0)
+	w := parse(h, `{"text":"Заблокируйте карту 1234567890123456"}`)
+	if w.Code != 200 || w.Body.String() != "{\"card\":\"1234567890123456\",\"phone\":\"\",\"type\":\"block\"}\n" {
+		t.Fatal(w.Body)
+	}
+	if w := parse(h, sample); w.Code != 200 || w.Body.String() != "{\"card\":\"0123456789012345\",\"phone\":\"+70000000000\",\"type\":\"unblock\"}\n" {
+		t.Fatal(w.Body)
+	}
+	if parse(h, `{"text":""}`).Code != 400 {
+		t.Fatal("expected rejection")
+	}
+	after := metric(t, h, 2)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	orig, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(orig), "\n")
+	if len(lines) != 4 || lines[0] != "prior" || lines[3] != "" {
+		t.Fatal("invalid history")
+	}
+	for i, op := range []string{"block", "unblock"} {
+		stamp, ok := strings.CutSuffix(lines[i+1], " operation="+op)
+		if !ok {
+			t.Fatal("wrong order")
+		}
+		if _, err := time.Parse("2006/01/02 15:04:05", stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failed := parse(h, sample)
+	if failed.Code != 500 || failed.Body.String() != "{\"error\":\"audit unavailable\"}\n" {
+		t.Fatal("expected 500")
+	}
+	metric(t, h, 2)
+	end, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(orig, end) {
+		t.Fatal("history changed on failure")
+	}
+	t.Logf("before=%q after=%q audit=%q failure=%d", before, after, orig, failed.Code)
+}
+
+type unavailable struct{}
+
+func (unavailable) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestPrivacy(t *testing.T) {
+	var audit, diagnostics bytes.Buffer
+	// Тест меняет общие потоки вывода процесса и выполняется последовательно.
+	console, err := os.CreateTemp(t.TempDir(), "console")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = console, console
+	defer func() {
+		os.Stdout, os.Stderr = stdout, stderr
+		if err := console.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	old := log.Writer()
+	log.SetOutput(&diagnostics)
+	defer log.SetOutput(old)
+	h := endpoint(&audit)
+	good := parse(h, sample)
+	bad := parse(h, sample+"{}")
+	failed := parse(endpoint(unavailable{}), sample)
+	if good.Code != 200 || bad.Code != 400 || failed.Code != 500 {
+		t.Fatal("missing branch")
+	}
+	output, err := os.ReadFile(console.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for channel, text := range map[string]string{"console": string(output), "audit": audit.String(), "logger": diagnostics.String(), "metrics": metric(t, h, 1), "error400": bad.Body.String(), "error500": failed.Body.String()} {
+		for _, tag := range []string{marker, cardNumber, phoneNumber} {
+			if strings.Contains(text, tag) {
+				t.Errorf("sensitive marker in %s", channel)
+			}
+		}
+		t.Logf("%s checked", channel)
+	}
+}
+
+func TestConcurrentHTTP(t *testing.T) {
+	var audit bytes.Buffer
+	h := endpoint(&audit)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	client := srv.Client()
+	client.Timeout = 10 * time.Second
+	const total = 110
+	results := make(chan int, total)
+	start := make(chan struct{})
+	for i := 0; i < total; i++ {
+		go func(i int) {
+			<-start
+			body := sample
+			want := 200
+			if i%11 == 0 {
+				body = `{"text":""}`
+				want = 400
+			}
+			r, err := client.Post(srv.URL+"/parse", "application/json", strings.NewReader(body))
+			if err != nil {
+				results <- 0
+				return
+			}
+			data, err := io.ReadAll(r.Body)
+			if closeErr := r.Body.Close(); err != nil || closeErr != nil || r.StatusCode != want || !json.Valid(data) {
+				results <- 0
+				return
+			}
+			if want == 200 {
+				var got domain.Result
+				if json.Unmarshal(data, &got) != nil || got != (domain.Result{Card: cardNumber, Phone: phoneNumber, Type: "unblock"}) {
+					results <- 0
+					return
+				}
+			}
+			results <- want
+		}(i)
+	}
+	close(start)
+	counts := map[int]int{}
+	for i := 0; i < total; i++ {
+		counts[<-results]++
+	}
+	srv.Close()
+	if counts[200] != 100 || counts[400] != 10 {
+		t.Fatal(counts)
+	}
+	metric(t, h, 100)
+	lines := strings.Split(strings.TrimSuffix(audit.String(), "\n"), "\n")
+	if len(lines) != 100 {
+		t.Fatal(len(lines))
+	}
+	for _, line := range lines {
+		if !strings.HasSuffix(line, " operation=unblock") {
+			t.Fatal("damaged record")
+		}
+	}
+	t.Logf("http=%v delta=100 records=%d", counts, len(lines))
+}
+
+type failedResponse struct{ *httptest.ResponseRecorder }
+
+func (f failedResponse) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestWriteFailure(t *testing.T) {
+	var diagnostics bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&diagnostics)
+	defer log.SetOutput(old)
+	h := endpoint(io.Discard)
+	for _, tc := range []struct{ method, path, message string }{
+		{"POST", "/parse", "JSON response write failed"},
+		{"GET", "/metrics", "metrics response write failed"},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader(sample))
+		r.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(failedResponse{httptest.NewRecorder()}, r)
+		if !strings.Contains(diagnostics.String(), tc.message) {
+			t.Fatal("missing diagnostic")
+		}
+	}
+	for _, v := range []string{marker, cardNumber, phoneNumber} {
+		if strings.Contains(diagnostics.String(), v) {
+			t.Fatal("marker leaked")
+		}
+	}
+	metric(t, h, 1)
+}
+
+
+=================================================================
+adapters/http_test.go
+=================================================================
+
+package adapters
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"sms/application"
+	"sms/domain"
+)
+
+func TestHTTP(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			if err := f.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	m := new(Metrics)
+	service := application.Service{Parser: domain.Parser{}, Audit: Audit{log.New(f, "", 0)}, Metrics: m, MaxText: 2048}
+	h := httptest.NewServer(Routes(service, m, 32768))
+	defer h.Close()
+	post := func(body string, status int) string {
+		t.Helper()
+		resp, err := http.Post(h.URL+"/parse", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(resp.Body)
+		if closeErr := resp.Body.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil || resp.StatusCode != status || !json.Valid(b) {
+			t.Fatalf("%d %s %v", resp.StatusCode, b, err)
+		}
+		return string(b)
+	}
+	for _, bad := range []string{`{}`, `{"text":" "}`, `{"text":"a"}{}`, `{"text":1}`, fmt.Sprintf(`{"text":"%s"}`, strings.Repeat("я", 2049)), `{"TEXT":"x"}`, `{"text":"a","text":"b"}`, `{"text":"x","other":1}`, `{"text":null}`, "{\"text\":\"\xff\"}"} {
+		if post(bad, 400) != "{\"error\":\"invalid request\"}\n" {
+			t.Fatal("unexpected input error")
+		}
+	}
+	for i := 0; i < 2; i++ {
+		var got domain.Result
+		err := json.Unmarshal([]byte(post(`{"text":"Заблокировать 1234567890123456"}`, 200)), &got)
+		if err != nil || got != (domain.Result{Card: "1234567890123456", Type: "block"}) {
+			t.Fatal(got, err)
+		}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "operation=block\noperation=block\n" {
+		t.Fatal(string(b), err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closed = true
+	if post(`{"text":"проверка"}`, 500) != "{\"error\":\"audit unavailable\"}\n" {
+		t.Fatal("unexpected audit error")
+	}
+	if m.Total.Load() != 2 {
+		t.Fatal(m.Total.Load())
+	}
+}
+
+
+=================================================================
+application/service_test.go
+=================================================================
+
+package application
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"sms/domain"
+)
+
+// Общий журнал вызовов трёх портов.
+type spy struct {
+	calls   []string
+	input   string
+	failure error
+}
+
+func (s *spy) Parse(text string) domain.Result {
+	s.input = text
+	s.calls = append(s.calls, "parse")
+	return domain.Result{Type: "block", Card: "0123456789012345"}
+}
+func (s *spy) Record(kind string) error {
+	s.calls = append(s.calls, "audit:"+kind)
+	return s.failure
+}
+func (s *spy) Count() { s.calls = append(s.calls, "count") }
+
+func TestService(t *testing.T) {
+	disk := errors.New("write failed")
+	for _, tc := range []struct {
+		name, text    string
+		fail, wantErr error
+		order         string
+	}{
+		{"empty", "", nil, ErrInput, ""},
+		{"spaces", " \t\n", nil, ErrInput, ""},
+		{"unicode_space", "\u2003", nil, ErrInput, ""},
+		{"above_limit", "яяч", nil, ErrInput, ""},
+		{"at_limit", "ёж", nil, nil, "parse audit:block count"},
+		{"single", "я", nil, nil, "parse audit:block count"},
+		{"audit_error", "я", disk, disk, "parse audit:block"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ports := &spy{failure: tc.fail}
+			svc := Service{Parser: ports, Audit: ports, Metrics: ports, MaxText: 2}
+			got, err := svc.Run(tc.text)
+			if !errors.Is(err, tc.wantErr) || strings.Join(ports.calls, " ") != tc.order {
+				t.Fatalf("err=%v order=%v", err, ports.calls)
+			}
+			if tc.order != "" && ports.input != tc.text {
+				t.Fatal("input changed")
+			}
+			want := domain.Result{}
+			if tc.wantErr == nil {
+				want = domain.Result{Type: "block", Card: "0123456789012345"}
+			}
+			if got != want {
+				t.Fatalf("unexpected result: %+v", got)
+			}
+		})
+	}
+}
+
+
+=================================================================
+cmd/server/config_test.go
+=================================================================
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestConfig(t *testing.T) {
+	const valid = `{"address":"localhost:8080","audit_file":"log","max_text_chars":20,"max_body_bytes":100,"read_seconds":1,"write_seconds":2,"idle_seconds":3,"shutdown_seconds":4}`
+	t.Setenv("SMS_ADDR", "127.0.0.1:0")
+	t.Setenv("SMS_AUDIT", filepath.Join(t.TempDir(), "audit.log"))
+	for _, tc := range []struct {
+		name, body string
+		ok         bool
+	}{
+		{"valid_override", valid, true},
+		{"invalid_json", "{", false},
+		{"extra_object", valid + "{}", false},
+		{"unknown_setting", strings.Replace(valid, "address", "unexpected", 1), false},
+		{"invalid_size", strings.Replace(valid, ":100", ":10", 1), false},
+		{"zero_timeout", strings.Replace(valid, "seconds\":1", "seconds\":0", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.json")
+			if err := os.WriteFile(path, []byte(tc.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := loadConfig(path)
+			if (err == nil) != tc.ok {
+				t.Fatalf("config err: %v", err)
+			}
+			if tc.ok && (cfg.Address != os.Getenv("SMS_ADDR") || cfg.AuditFile != os.Getenv("SMS_AUDIT") || cfg.MaxText != 20) {
+				t.Fatal("configuration mismatch")
+			}
+		})
+	}
+}
+
+func TestStartupFailure(t *testing.T) {
+	path := filepath.Join("..", "..", "config.json")
+	t.Setenv("SMS_ADDR", "")
+	if _, err := loadConfig(path); err == nil {
+		t.Fatal("empty address accepted")
+	}
+	if err := run(filepath.Join(t.TempDir(), "missing.json")); err == nil || !strings.Contains(err.Error(), "configuration:") {
+		t.Fatal(err)
+	}
+	t.Setenv("SMS_ADDR", "127.0.0.1:invalid")
+	t.Setenv("SMS_AUDIT", t.TempDir())
+	if err := run(path); err == nil || !strings.Contains(err.Error(), "audit:") {
+		t.Fatal(err)
+	}
+	t.Setenv("SMS_AUDIT", filepath.Join(t.TempDir(), "log"))
+	if err := run(path); err == nil || !strings.Contains(err.Error(), "listen") {
+		t.Fatal(err)
+	}
+}
+
+
+=================================================================
+domain/parser_test.go
+=================================================================
+
+package domain
+
+import "testing"
+
+type example struct {
+	name, text string
+	want       Result
+}
+
+const card = "0123456789012345"
+const phone = "+70000000000"
+
+var controls = []example{
+	{"block", "Заблокируйте карту " + card, Result{card, "", "block"}},
+	{"unblock", "РАЗБЛОКИРУЙТЕ карту " + card + ", тел. " + phone, Result{card, phone, "unblock"}},
+	{"conflict", "Заблокируйте или разблокируйте карту " + card, Result{card, "", "unknown"}},
+	{"no_command", "Позвоните " + phone, Result{"", phone, "unknown"}},
+	{"no_details", "Заблокируйте карту", Result{"", "", "block"}},
+}
+
+func TestParser(t *testing.T) {
+	cases := []example{
+		{"phone_plain", "тел. 70000000000", Result{"", "70000000000", "unknown"}},
+		{"phone_short", "7000000000", Result{"", "", "unknown"}},
+		{"phone_long", "700000000000", Result{"", "", "unknown"}},
+		{"card_short", "123456789012345", Result{"", "", "unknown"}},
+		{"card_long", "12345678901234567", Result{"", "", "unknown"}},
+		{"card_plus", "+" + card, Result{"", "", "unknown"}},
+		{"first_of_each", phone + " " + card + " 1111111111111111 71111111111", Result{card, phone, "unknown"}},
+		{"negated_block", "Не заблокируйте карту", Result{"", "", "unknown"}},
+		{"negated_unblock", "НЕ РАЗБЛОКИРУЙТЕ", Result{"", "", "unknown"}},
+		{"uppercase", "ЗАБЛОКИРУЙТЕ", Result{"", "", "block"}},
+		{"mixed_case", "Разблокируйте", Result{"", "", "unblock"}},
+		{"balance", "Баланс", Result{"", "", "unknown"}},
+		{"both", "Заблокируйте или разблокируйте", Result{"", "", "unknown"}},
+		{"punctuation", "Разблокировать! Карта: " + card + ".", Result{card, "", "unblock"}},
+		{"legacy_block", "ЗАБЛОКИРУЙТЕ 1234567890123456", Result{"1234567890123456", "", "block"}},
+		{"legacy_phone", "Разблокируйте +79990000000", Result{"", "+79990000000", "unblock"}},
+		{"legacy_conflict", "заблокировать или разблокировать?", Result{"", "", "unknown"}},
+	}
+	for _, tc := range append(cases, controls...) {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (Parser{}).Parse(tc.text); got != tc.want {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Повторяемость на пяти контрольных сообщениях (Q5).
+func TestRepeatability(t *testing.T) {
+	first := make([]Result, len(controls))
+	for pass := 0; pass < 2; pass++ {
+		for i, tc := range controls {
+			got := (Parser{}).Parse(tc.text)
+			if got != tc.want || (pass == 1 && got != first[i]) {
+				t.Fatalf("pass %d, %s: %+v", pass+1, tc.name, got)
+			}
+			first[i] = got
+			t.Logf("pass=%d case=%s fields_match=true", pass+1, tc.name)
+		}
+	}
+}
+
+
+=================================================================
+checks/load.py
+=================================================================
+
+"""Q1: isolated local server, five minutes of paced requests. Python 3.9+."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from time import monotonic, sleep
+import csv
+import json
+import math
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import urllib.request as http
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "results"
+CARD = "0123456789012345"
+PHONE = "+70000000000"
+CASES = [
+    ("Заблокируйте карту " + CARD, CARD, "", "block"),
+    (f"Разблокируйте карту {CARD}, тел. {PHONE}", CARD, PHONE, "unblock"),
+    ("Заблокируйте или разблокируйте", "", "", "unknown"),
+    ("Позвоните " + PHONE, "", PHONE, "unknown"),
+    ("ЗАБЛОКИРУЙТЕ", "", "", "block"),
+]
+RATE, MINUTES = 500, 5
+INTERVAL = 60 / RATE
+CLIENT = http.build_opener(http.ProxyHandler({}))
+
+
+def count(url):
+    with CLIENT.open(url + "/metrics", timeout=5) as r:
+        key, value = r.read().split()
+        if key != b"sms_processed_total":
+            raise ValueError("unexpected metric")
+        return int(value)
+
+
+def send(url, index, start):
+    text, card, phone, kind = CASES[index % len(CASES)]
+    data = json.dumps({"text": text}, ensure_ascii=False).encode()
+    req = http.Request(url + "/parse", data, {"Content-Type": "application/json"})
+    begin = monotonic()
+    status, valid = 0, False
+    try:
+        with CLIENT.open(req, timeout=60) as r:
+            status = r.status
+            valid = json.load(r) == dict(card=card, phone=phone, type=kind)
+    except (OSError, ValueError) as e:
+        status = getattr(e, "code", 0)
+    duration = monotonic() - begin
+    return (index + 1, index % len(CASES) + 1, begin - start, duration * 1000,
+            status, int(valid and status == 200 and duration <= 60))
+
+
+def exercise(url, audit):
+    for _ in range(100):
+        try:
+            initial = count(url)
+            break
+        except OSError:
+            sleep(0.1)
+    else:
+        raise RuntimeError("server unavailable")
+    jobs = []
+    with ThreadPoolExecutor(16) as pool:
+        start = monotonic()
+        for i in range(RATE * MINUTES):
+            sleep(max(0, start + INTERVAL * i - monotonic()))
+            jobs.append(pool.submit(send, url, i, start))
+        sleep(max(0, start + 60 * MINUTES - monotonic()))
+        rows = [job.result() for job in jobs]
+    elapsed = monotonic() - start
+    delta = count(url) - initial
+    log = audit.read_text(encoding="utf-8")
+    with (OUT / "requests.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["request", "case", "start_s", "latency_ms", "http", "ok"])
+        writer.writerows(rows)
+    minutes = []
+    for i in range(MINUTES):
+        batch = [r for r in rows if i * 60 <= r[2] < (i + 1) * 60]
+        times = sorted(r[3] for r in batch)
+        minutes.append(dict(minute=i+1, sent=len(batch), ok=sum(r[5] for r in batch),
+                            p95_ms=round(times[math.ceil(.95*len(times))-1], 3) if times else None))
+    markers = sum(m in log for m in [CARD, PHONE] + [case[0] for case in CASES])
+    total = len(rows)
+    success = all(m["sent"] == m["ok"] == RATE for m in minutes)
+    report = dict(seconds=round(elapsed, 3), sent=total, ok=sum(r[5] for r in rows),
+                  minutes=minutes, max_ms=round(max(r[3] for r in rows), 3),
+                  p95_ms=round(sorted(r[3] for r in rows)[math.ceil(.95*total)-1], 3),
+                  metric_delta=delta, records=len(log.splitlines()), audit_markers=markers,
+                  passed=success and delta == total == len(log.splitlines()) and not markers)
+    output = json.dumps(report, indent=2)
+    (OUT / "load.json").write_text(output + "\n", encoding="utf-8")
+    print(output)
+    if not report["passed"]:
+        raise SystemExit(1)
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        audit = Path(tmp) / "audit.log"
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            addr = "127.0.0.1:" + str(s.getsockname()[1])
+        env = dict(os.environ, SMS_ADDR=addr, SMS_AUDIT=str(audit))
+        with subprocess.Popen([str(Path(sys.argv[1]).resolve())], cwd=ROOT, env=env) as server:
+            try:
+                exercise("http://" + addr, audit)
+            finally:
+                server.terminate()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,59 +1,114 @@
 openapi: 3.0.3
-info: {title: SMS Parser, version: 1.0.0}
+info:
+  title: SMS Parser
+  version: 1.0.0
+  description: >
+    Учебный сервис разбора одной SMS. Возвращает реквизиты и тип запроса.
+    Банковские операции не выполняются. Все примеры синтетические.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Пример локального адреса из SMS_ADDR
 paths:
   /parse:
     post:
-      summary: Извлечь сущности из SMS
+      operationId: parseSMS
+      summary: Разобрать сообщение и записать тип операции
+      description: >
+        Один объект JSON в UTF-8. Тело не более 32768 байт, включая оформление JSON.
+        Лимит text проверяется отдельно после декодирования.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [text]
-              properties:
-                text: {type: string, minLength: 1, maxLength: 2048, pattern: '\S'}
-            example: {text: "Заблокируйте карту 1234"}
+              $ref: '#/components/schemas/Request'
+            examples:
+              unblock:
+                value: {text: 'Разблокируйте карту 0123456789012345, тел. +70000000000'}
+              block:
+                value: {text: 'Заблокируйте карту 1234567890123456'}
+              conflict:
+                value: {text: 'Заблокируйте или разблокируйте карту'}
       responses:
         '200':
-          description: Результат разбора
+          description: Разбор и запись аудита завершены. Конфликт команд допустим.
           content:
             application/json:
               schema:
-                type: object
-                required: [card, phone, type]
-                properties:
-                  card: {type: string}
-                  phone: {type: string}
-                  type: {type: string, enum: [block, unblock, unknown]}
-              example: {card: '', phone: '', type: block}
+                $ref: '#/components/schemas/Result'
+              examples:
+                unblock:
+                  value: {card: '0123456789012345', phone: '+70000000000', type: unblock}
+                block:
+                  value: {card: '1234567890123456', phone: '', type: block}
+                conflict:
+                  value: {card: '', phone: '', type: unknown}
         '400':
-          description: Ошибка ввода
+          description: Некорректный JSON, неверная структура, пустой текст, одни пробелы или превышение лимита.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Error'}
+              schema:
+                $ref: '#/components/schemas/InputError'
               example: {error: invalid request}
         '500':
-          description: Ошибка аудита
+          description: Не удалось записать аудит. Результат не выдаётся, счётчик не увеличивается.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Error'}
+              schema:
+                $ref: '#/components/schemas/AuditError'
               example: {error: audit unavailable}
   /metrics:
     get:
-      summary: Число успешно обработанных SMS с запуска
+      operationId: getMetrics
+      summary: Получить число успешных разборов за время работы процесса
       responses:
         '200':
-          description: Счётчик
+          description: Одна строка со значением счётчика. Чтение не изменяет значение.
           content:
             text/plain:
-              schema: {type: string}
-              example: sms_processed_total 1
+              schema:
+                type: string
+                pattern: '^sms_processed_total [0-9]+\n?$'
+              example: "sms_processed_total 2\n"
 components:
   schemas:
-    Error:
+    Request:
       type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          description: От 1 до 2048 символов Unicode, хотя бы один непробельный.
+          minLength: 1
+          maxLength: 2048
+          pattern: '\S'
+    Result:
+      type: object
+      additionalProperties: false
+      required: [card, phone, type]
+      properties:
+        card:
+          type: string
+          pattern: '^([0-9]{16})?$'
+          description: Первый полный номер из 16 цифр без плюса или пустая строка. Представление фрагмента карты остаётся открытым по U-01.
+        phone:
+          type: string
+          pattern: '^(\+?[0-9]{11})?$'
+          description: Первая группа из 11 цифр с сохранением исходного плюса или пустая строка.
+        type:
+          type: string
+          enum: [block, unblock, unknown]
+          description: Блокировка, разблокировка или отсутствие однозначной команды.
+    InputError:
+      type: object
+      additionalProperties: false
       required: [error]
       properties:
-        error: {type: string}
+        error: {type: string, enum: ['invalid request']}
+    AuditError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: {type: string, enum: ['audit unavailable']}

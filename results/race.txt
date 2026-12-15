@@ -1,0 +1,4 @@
+ok  	sms/adapters	4.470s
+ok  	sms/application	1.782s
+ok  	sms/cmd/server	3.088s
+ok  	sms/domain	1.797s

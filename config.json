@@ -1,0 +1,10 @@
+{
+  "address": "127.0.0.1:8080",
+  "audit_file": "audit.log",
+  "max_text_chars": 2048,
+  "max_body_bytes": 32768,
+  "read_seconds": 5,
+  "write_seconds": 10,
+  "idle_seconds": 30,
+  "shutdown_seconds": 15
+}

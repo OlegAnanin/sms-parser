@@ -1,0 +1,14 @@
+sms/adapters/audit.go:10:	Record		100.0%
+sms/adapters/audit.go:14:	Count		100.0%
+sms/adapters/http.go:17:	Routes		100.0%
+sms/adapters/http.go:31:	readText	94.7%
+sms/adapters/http.go:60:	Handler		100.0%
+sms/adapters/http.go:79:	invalid		100.0%
+sms/adapters/http.go:83:	respond		100.0%
+sms/application/service.go:23:	Run		100.0%
+sms/cmd/server/config.go:25:	loadConfig	100.0%
+sms/cmd/server/main.go:19:	main		0.0%
+sms/cmd/server/main.go:27:	run		73.1%
+sms/domain/parser.go:27:	Parse		100.0%
+sms/domain/parser.go:42:	operation	100.0%
+total:				(statements)	90.2%

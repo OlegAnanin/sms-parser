@@ -1,0 +1,43 @@
+{
+  "seconds": 300.005,
+  "sent": 2500,
+  "ok": 2500,
+  "minutes": [
+    {
+      "minute": 1,
+      "sent": 500,
+      "ok": 500,
+      "p95_ms": 26.629
+    },
+    {
+      "minute": 2,
+      "sent": 500,
+      "ok": 500,
+      "p95_ms": 26.386
+    },
+    {
+      "minute": 3,
+      "sent": 500,
+      "ok": 500,
+      "p95_ms": 26.592
+    },
+    {
+      "minute": 4,
+      "sent": 500,
+      "ok": 500,
+      "p95_ms": 27.1
+    },
+    {
+      "minute": 5,
+      "sent": 500,
+      "ok": 500,
+      "p95_ms": 26.67
+    }
+  ],
+  "max_ms": 75.763,
+  "p95_ms": 26.797,
+  "metric_delta": 2500,
+  "records": 2500,
+  "audit_markers": 0,
+  "passed": true
+}

@@ -1,36 +1,63 @@
 package domain
 
 import (
-    "regexp"
-    "strings"
+	"regexp"
+	"strings"
 )
 
 type Result struct {
-    Card string `json:"card"`
-    Phone string `json:"phone"`
-    Type string `json:"type"`
+	Card  string `json:"card"`
+	Phone string `json:"phone"`
+	Type  string `json:"type"`
 }
 
 type Parser struct{}
-var numbers = regexp.MustCompile(`[+]?[0-9]+`)
+
+// Длина реквизитов по контракту API.
+const (
+	cardDigits  = 16
+	phoneDigits = 11
+)
+
+var (
+	numbers = regexp.MustCompile(`[+]?[0-9]+`)
+	words   = regexp.MustCompile(`[\p{L}]+`)
+)
 
 func (Parser) Parse(text string) Result {
-    r := Result{Type:"unknown"}
-    for _, n := range numbers.FindAllString(text,-1) {
-        digits := strings.TrimPrefix(n, "+")
-        switch {
-        case len(n)==16 && len(digits)==16 && r.Card=="":
-            r.Card=n
-        case len(digits)==11 && r.Phone=="":
-            r.Phone=n
-        }
-    }
-    lower := strings.ToLower(text)
-    block := strings.Contains(lower,"заблоки")
-    unblock := strings.Contains(lower,"разблоки")
-    switch {
-    case block && !unblock: r.Type="block"
-    case unblock && !block: r.Type="unblock"
-    }
-    return r
+	r := Result{Type: operation(text)}
+	for _, n := range numbers.FindAllString(text, -1) {
+		digits := strings.TrimPrefix(n, "+")
+		switch {
+		case len(n) == cardDigits && len(digits) == cardDigits && r.Card == "":
+			r.Card = n
+		case len(digits) == phoneDigits && r.Phone == "":
+			r.Phone = n
+		}
+	}
+	return r
+}
+
+// Отрицание учитывается только непосредственно перед командой.
+func operation(text string) string {
+	block, unblock := false, false
+	previous := ""
+	for _, word := range words.FindAllString(strings.ToLower(text), -1) {
+		b := strings.HasPrefix(word, "заблоки")
+		u := strings.HasPrefix(word, "разблоки")
+		if previous == "не" && (b || u) {
+			return "unknown"
+		}
+		block = block || b
+		unblock = unblock || u
+		previous = word
+	}
+	switch {
+	case block && !unblock:
+		return "block"
+	case unblock && !block:
+		return "unblock"
+	default:
+		return "unknown"
+	}
 }
